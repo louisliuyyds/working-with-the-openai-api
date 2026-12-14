@@ -1,30 +1,127 @@
-# 第 2 章 · 文本任务与提示设计
+# Chapter 2 · Text tasks and prompt design
 
-来源为 DataCamp 课程第 2 章课件，括号中的页码对应 PDF。 [课程页面](https://www.datacamp.com/courses/working-with-the-openai-api)
+Page references refer to the original Chapter 2 slides. [DataCamp course](https://www.datacamp.com/courses/working-with-the-openai-api)
 
-## 问答、改写与摘要（第 2–6 页）
+## Answer, rewrite, and summarize (pp. 2–6)
 
-- 问答时，直接给出问题。改写时，指定要更新的字段，例如姓名、代词和职位。摘要时，可以规定条数、长度和关注点，例如用三点概括客服聊天中的问题与解决过程。
-- 把指令和待处理文本清楚分开。写内容生成提示时，给出受众、语气、素材和交付格式。用同一组输入比较改写前后的提示效果。
+- For question answering, ask a direct question and add context when the answer depends on it.
+- For rewriting, specify the changes and which source details to preserve. For summarization, specify the audience, length, and information to keep.
+- Put the task instruction before the source text. For creative writing, specify the audience, tone, facts to include, and deliverable.
 
-## Token、长度和费用（第 7–11 页）
+This example runs two prompts against the same source. The first extracts the problem and resolution. The second changes the tone and format.
 
-- Token 是模型处理的文本单位。词、标点及汉字会按分词器拆分，一个单词可能对应多个 token。 [OpenAI Tokenizer](https://platform.openai.com/tokenizer)
-- `max_completion_tokens` 为单次生成设定上限。上限过低可能把句子截断，检查响应的 `finish_reason`。启用推理的模型，其推理 token 也计入上限。
-- 课件示例用实际输入 token 和设定的输出上限估算开销。请求结束后可以用 `usage.prompt_tokens` 和 `usage.completion_tokens` 看实际用量。基本估算为「输入 token × 输入单价 + 输出 token × 输出单价」。价格表通常按百万 token 报价，启用缓存时还要按对应费率计算。 [Chat Completions 参考](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) · [OpenAI API 定价](https://openai.com/api/pricing/)
+```python
+from dotenv import load_dotenv
+from openai import OpenAI
 
-## 生成文本与温度（第 13–18 页）
+load_dotenv(".env")
+source = (
+    "A visitor did not receive their ticket confirmation. "
+    "Support found a typo in the email address, fixed it, and resent the ticket."
+)
 
-- 课件用广告语和产品介绍演示生成任务。给定产品特点与目标读者后，检查输出是否保留事实、符合语气、覆盖要求。
-- `temperature` 在支持它的模型上控制采样。较低的值偏向概率高的输出，适合格式固定的问答。较高的值增加表达变化，可用于发散构思。设为 `0.0` 仍可能得到有差异的输出。
-- 巴黎项目用 `temperature=0.0` 和 `max_completion_tokens=100`。前者减少变化，后者限制每轮生成预算。
+tasks = {
+    "Summary": "Summarize the problem and resolution in two short bullets.",
+    "Rewrite": "Write a friendly one-sentence update to the visitor using only these facts.",
+}
 
-## 用示例引导模型（第 20–28 页）
+with OpenAI() as client:
+    for label, instruction in tasks.items():
+        response = client.chat.completions.create(
+            model="gpt-6-luna",
+            reasoning_effort="none",
+            messages=[{"role": "user", "content": f"{instruction}\n\nSource:\n{source}"}],
+            temperature=0.0,
+            max_completion_tokens=100,
+        )
+        print(f"{label}: {response.choices[0].message.content}")
+```
 
-| 方式 | 输入示例数 | 用法 |
+## Estimate token usage and cost (pp. 7–11)
+
+A token is a unit of text processed by the model. A word can span several tokens. `max_completion_tokens` sets an upper bound on generation, including reasoning tokens for models that emit them. A response that reaches its limit can end with `finish_reason="length"`. [OpenAI Tokenizer](https://platform.openai.com/tokenizer) · [Chat Completions API reference](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)
+
+The slides estimate a cost from input usage and the output limit. After a call, use `response.usage.prompt_tokens` and `response.usage.completion_tokens` to estimate from actual usage. The offline example below uses sample counts and fictional rates for an uncached text request. Replace the rates with those for your model and apply the relevant cached-input rate when applicable. [OpenAI API pricing](https://openai.com/api/pricing/)
+
+```python
+from decimal import Decimal
+
+input_tokens = 850
+output_tokens = 125
+input_dollars_per_million = Decimal("0.20")
+output_dollars_per_million = Decimal("0.80")
+
+cost = (
+    input_tokens * input_dollars_per_million
+    + output_tokens * output_dollars_per_million
+) / 1_000_000
+
+print(f"Estimated cost: ${cost:.6f}")  # Estimated cost: $0.000270
+```
+
+## Compare temperatures for text generation (pp. 13–18)
+
+The slides use ad copy and product descriptions to show how a prompt can specify product features, tone, and audience. On models that support it, a lower `temperature` generally gives more consistent answers. A higher value can produce more variety. Even `0.0` can produce different answers across runs. The Paris project uses `0.0` and a 100-token budget per reply. [Chat Completions API reference](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)
+
+Keep the prompt and token limit fixed so you can compare two sampling settings.
+
+```python
+from dotenv import load_dotenv
+from openai import OpenAI
+
+load_dotenv(".env")
+prompt = (
+    "Write one tagline of up to eight words for a reusable water bottle. "
+    "The audience is city cyclists. Use an upbeat tone."
+)
+
+with OpenAI() as client:
+    for temperature in (0.0, 0.8):
+        response = client.chat.completions.create(
+            model="gpt-6-luna",
+            reasoning_effort="none",
+            messages=[{"role": "user", "content": prompt}],
+            temperature=temperature,
+            max_completion_tokens=40,
+        )
+        print(f"Temperature {temperature}: {response.choices[0].message.content}")
+```
+
+## Compare zero-, one-, and few-shot prompting (pp. 20–28)
+
+| Approach | Number of examples | Purpose |
 | --- | --- | --- |
-| Zero-shot | 0 | 说明任务、标签范围和输出结构 |
-| One-shot | 1 | 加入一组输入与期望输出，示范格式或尺度 |
-| Few-shot | 多个 | 用有代表性的例子说明标签尺度和边界情况 |
+| Zero-shot | 0 | Define the task, labels, and expected output |
+| One-shot | 1 | Demonstrate one labeled input and the desired format |
+| Few-shot | Several | Show how the labels apply to representative and borderline inputs |
 
-课件用 1–5 分的情感分类和动物栖息地分类展示示例的作用。对于介于负面与中性之间的评价，可以提供边界样例，降低评分尺度漂移。对于固定类别，可用示例规定输出只包含类别名。加入示例后，再用未出现在提示里的输入检查效果。
+The slides demonstrate sentiment and habitat classification. The example below keeps the review, instructions, and generation settings fixed while changing how many labeled examples the prompt contains. Try more reviews outside the example set to see how consistently the model applies the scale.
+
+```python
+from dotenv import load_dotenv
+from openai import OpenAI
+
+load_dotenv(".env")
+instruction = (
+    "Rate the review's sentiment from 1 (very negative) to 5 (very positive). "
+    "Return only the integer."
+)
+examples = [
+    '"Delivery was two days late and the box was damaged." -> 1',
+    '"The item was fine, but the packaging could be better." -> 3',
+    '"Everything arrived early and works perfectly." -> 5',
+]
+review = "The bag is well made, though shipping took longer than expected."
+
+with OpenAI() as client:
+    for label, example_count in (("Zero-shot", 0), ("One-shot", 1), ("Few-shot", 3)):
+        prompt = "\n".join([instruction, *examples[:example_count], f'Review: "{review}"'])
+        response = client.chat.completions.create(
+            model="gpt-6-luna",
+            reasoning_effort="none",
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.0,
+            max_completion_tokens=10,
+        )
+        print(f"{label}: {response.choices[0].message.content}")
+```

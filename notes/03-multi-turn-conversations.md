@@ -1,28 +1,82 @@
-# 第 3 章 · 消息角色与多轮对话
+# Chapter 3 · Message roles and multi-turn conversations
 
-来源为 DataCamp 课程第 3 章课件，括号中的页码对应 PDF。 [课程页面](https://www.datacamp.com/courses/working-with-the-openai-api)
+Page references refer to the original Chapter 3 slides. [DataCamp course](https://www.datacamp.com/courses/working-with-the-openai-api)
 
-## 消息角色（第 2–11 页）
+## Use message roles (pp. 2–11)
 
-| 角色 | 在课程和项目中的作用 |
+| Role | Purpose in the course and project |
 | --- | --- |
-| `system` | 设定每轮都适用的身份、语气、答复范围及格式 |
-| `user` | 提供本轮问题、指令或待处理内容 |
-| `assistant` | 记录模型回复，也可由开发者预写成示例 |
+| `system` | Sets the assistant's role, tone, scope, and output format for the conversation |
+| `user` | Carries the current question, instruction, or source material |
+| `assistant` | Holds a model reply or a worked example supplied by the application |
 
-课程用系统消息说明助手的职责边界。上线时，权限检查、输入验证和输出检查仍由应用实现。较新的模型还提供 `developer` 角色，巴黎练习按题目要求以 `system` 开场。 [Chat Completions 消息定义](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)
+A system message can define what the assistant should handle. Application code still owns permission checks and input and output validation. The Paris exercise starts with `system` as specified in the assignment. Chat Completions also defines the `developer` role for application instructions. [Chat Completions API reference](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)
 
-## 用消息示范输入输出（第 13–18 页）
+## Demonstrate the expected answer with example messages (pp. 13–18)
 
-先放系统消息，再排列一组或多组 `user → assistant` 示例，最后追加真实用户问题。这样可以用完整问答展示语气、结构或回答粒度。实际回复和示范回复都用 `assistant`，区别在于前者来自 API，后者由开发者预先编写。
+Start with the system instruction, then add worked pairs of `user` and `assistant` messages. End with the new user input. This example uses two worked pairs to show the preferred length and style.
 
-## 维护多轮历史（第 20–28 页）
+```python
+from dotenv import load_dotenv
+from openai import OpenAI
 
-1. 初始化 `conversation = [{"role": "system", "content": ...}]`。
-2. 追加当前用户问题，把已有历史作为 `messages` 一起发送。
-3. 提取回复文本，追加一条 `assistant` 消息。
-4. 处理下一问时重复步骤 2、3。像「把刚才的回答缩成一句话」这样的追问，可以引用已发送的历史。
+load_dotenv(".env")
+messages = [
+    {"role": "system", "content": "Teach Python using brief definitions and one example."},
+    {"role": "user", "content": "What is a list?"},
+    {"role": "assistant", "content": "A list is an ordered, mutable sequence, such as [1, 2]."},
+    {"role": "user", "content": "What is a tuple?"},
+    {"role": "assistant", "content": "A tuple is an ordered, immutable sequence, such as (1, 2)."},
+    {"role": "user", "content": "What is a set?"},
+]
 
-每轮都会重新发送这段历史，因此轮数增多会占用更多上下文和输入 token。较长的会话可以保留最近相关消息，或压缩较早内容。
+with OpenAI() as client:
+    response = client.chat.completions.create(
+        model="gpt-6-luna",
+        reasoning_effort="none",
+        messages=messages,
+        temperature=0.0,
+        max_completion_tokens=100,
+    )
 
-巴黎练习把相同流程用于旅行问答。三轮请求分别发送 2、4、6 条消息，最后返回含 7 条消息的列表。可以在同一次 CLI 调用里顺序传入有关联的问题，验证第二问能否理解「那里」指哪个地点。 [巴黎旅行助手](../paris_guide.py)
+print(response.choices[0].message.content)
+```
+
+## Build and reuse conversation history (pp. 20–28)
+
+1. Start `conversation` with a `system` message that applies to all turns.
+2. Append the current question as a `user` message and send the full list as `messages`.
+3. Extract the reply and append it as an `assistant` message.
+4. Repeat for the next turn. The question below can refer to “those” because the second request includes the first answer.
+
+```python
+from dotenv import load_dotenv
+from openai import OpenAI
+
+load_dotenv(".env")
+conversation = [
+    {"role": "system", "content": "You are a concise, practical Paris travel guide."},
+]
+questions = [
+    "Name two works a visitor might look for at the Louvre.",
+    "Which of those would you suggest for a visitor who prefers sculpture?",
+]
+
+with OpenAI() as client:
+    for question in questions:
+        conversation.append({"role": "user", "content": question})
+        response = client.chat.completions.create(
+            model="gpt-6-luna",
+            reasoning_effort="none",
+            messages=conversation,
+            temperature=0.0,
+            max_completion_tokens=100,
+        )
+        answer = response.choices[0].message.content
+        if not answer or not answer.strip():
+            raise RuntimeError("The assistant returned no text.")
+        conversation.append({"role": "assistant", "content": answer})
+        print(f"Q: {question}\nA: {answer}")
+```
+
+The example sends two messages on the first request and four on the second, then holds five messages including the final reply. The repository's default project extends the pattern to three questions, with request sizes of two, four, and six messages. Conversation history increases input token usage over time. For longer sessions, retain the messages relevant to the current turn or summarize older exchanges. [Paris travel guide implementation](../paris_guide.py)
